@@ -36,18 +36,26 @@ cmake --build build -j
 ctest --test-dir build --output-on-failure
 ```
 
-## Data File Resolution
+## Generate Nuclear Data
 
-`PathManager::DataPath(filename)` searches candidate directories and returns the first directory that contains `filename`.
+Pass the mass table as the required first positional argument. To print the
+generated C++ `nuclear_data` array to stdout:
 
-Search includes:
+```bash
+python3 tools/generate_nuclear_data.py data/mass.mas26
+```
 
-- executable-relative paths (`exec`, `..`, `../share/easy-particle`, ...)
-- CMake-injected hints:
-  - `EASY_PARTICLE_DATA_DIR`
-  - `EASY_PARTICLE_SOURCE_DATA_DIR`
+To regenerate `src/nuclear_data.inc`, redirect stdout to that file (replacing
+its contents):
 
-`nuclear_data.cpp` requests `"amdc_ion_2020.txt"` explicitly.
+```bash
+python3 tools/generate_nuclear_data.py data/mass.mas26 > src/nuclear_data.inc
+```
+
+The output contains all nuclides sorted by increasing Z, then N, with atomic
+masses in atomic mass units. Estimated masses marked with `#` are included.
+Other input files must use the same AME2026 fixed-width format; the filename
+does not need to be `mass.mas26`.
 
 ## Use In Another Project
 

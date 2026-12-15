@@ -3,7 +3,7 @@
 
 #include <string>
 #include <catima/catima.h>
-#include <Math/Vector3D.h>
+#include <Eigen/Dense>
 
 namespace easyparticle {
 
@@ -13,7 +13,7 @@ public:
 		int z,
 		int a,
 		double kinetic = 0.0,
-		const ROOT::Math::XYZVector &direction = ROOT::Math::XYZVector(0, 0, 1),
+		const Eigen::Vector3d &direction = Eigen::Vector3d(0, 0, 1),
 		int q = 0,
 		double excitation = 0.0
 	);
@@ -86,27 +86,27 @@ public:
 	/// @brief set direction
 	/// @param[in] direction direction vector
 	/// @returns reference to self
-	Particle& SetDirection(const ROOT::Math::XYZVector &direction);
+	Particle& SetDirection(const Eigen::Vector3d &direction);
 
 
 	/// @brief get direction vector
 	/// @returns direction vector
-	inline ROOT::Math::XYZVector Direction() const { return direction_; }
+	inline Eigen::Vector3d Direction() const { return direction_; }
 
 	/// @brief get direction angle in radian
 	/// @returns direction angle in radian
-	inline double Polar() const { return direction_.Theta(); }
+	double Polar() const;
 
 
 	/// @brief get direction angle in radian
 	/// @returns direction angle in radian
-	inline double Azimuthal() const { return direction_.Phi(); }
+	double Azimuthal() const;
 
 
 	/// @brief set momentum in MeV/c
 	/// @param[in] momentum momentum vector in MeV/c
 	/// @returns reference to self
-	Particle& SetMomentum(const ROOT::Math::XYZVector &momentum);
+	Particle& SetMomentum(const Eigen::Vector3d &momentum);
 
 
 	/// @brief set momentum in MeV/c
@@ -122,7 +122,7 @@ public:
 
 	/// @brief get momentum in MeV/c
 	/// @returns momentum in MeV/c
-	inline ROOT::Math::XYZVector MomentumVector() const { return momentum_ * direction_; }
+	inline Eigen::Vector3d MomentumVector() const { return momentum_ * direction_; }
 
 
 	/// @brief plus operator, get a new particle with added momentum, energy, charge and mass
@@ -155,7 +155,7 @@ private:
 	// momentum value in MeV/c
 	double momentum_;
 	// momentum in MeV/c
-	ROOT::Math::XYZVector direction_;
+	Eigen::Vector3d direction_;
 };
 
 
@@ -217,7 +217,7 @@ using ParticleList = std::vector<Particle>;
 void Scatter(
 	const Particle &beam,
 	const Particle &target,
-	const ROOT::Math::XYZVector &scatter_direction,
+	const Eigen::Vector3d &scatter_direction,
 	Particle &fragment0,
 	Particle &fragment1
 );
@@ -231,7 +231,7 @@ void Scatter(
 /// @param[inout] fragment1 scattered particle 1: input mass, Ex; output momentum, energy
 void Breakup(
 	const Particle &parent,
-	const ROOT::Math::XYZVector &breakup_direction,
+	const Eigen::Vector3d &breakup_direction,
 	Particle &fragment0,
 	Particle &fragment1
 );
@@ -245,9 +245,9 @@ void Breakup(
 /// @param[in] parent direction of local coordinate system in world coordinate system
 /// @param[in] child direction of rotating vector in loal coordinate system
 /// @returns direction of rotated vector in world coordinate system
-ROOT::Math::XYZVector Rotate(
-	const ROOT::Math::XYZVector &parent,
-	const ROOT::Math::XYZVector &child
+Eigen::Vector3d Rotate(
+	const Eigen::Vector3d &parent,
+	const Eigen::Vector3d &child
 );
 
 
@@ -255,7 +255,7 @@ ROOT::Math::XYZVector Rotate(
 /// @param[in] theta polar angle in radian
 /// @param[in] phi azimuthal angle in radian
 /// @returns direction vector in world coordinate system
-ROOT::Math::XYZVector DirectionVector(
+Eigen::Vector3d DirectionVector(
 	double theta,
 	double phi
 );

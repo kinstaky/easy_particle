@@ -67,10 +67,10 @@ int main(int, char **) {
 	std::vector<InputInformation> input_informations = {
 		{
 			Particle(
-				6, 14, 280.0, ROOT::Math::XYZVector(0.0, 0.0, 1.0), 0, 20.0
+				6, 14, 280.0, Eigen::Vector3d(0.0, 0.0, 1.0), 0, 20.0
 			),
 			Particle(
-				4, 10, 0.0, ROOT::Math::XYZVector(0.0, 0.0, 1.0), 0, 2.5
+				4, 10, 0.0, Eigen::Vector3d(0.0, 0.0, 1.0), 0, 2.5
 			),
 			Particle(2, 4),
 			data_path / "14C-10Be-4He-cangle-langle.txt",
@@ -80,7 +80,7 @@ int main(int, char **) {
 		},
 		{
 			Particle(
-				7, 12, 200.0, ROOT::Math::XYZVector(0.0, 0.0, 1.0), 0, 10.0
+				7, 12, 200.0, Eigen::Vector3d(0.0, 0.0, 1.0), 0, 10.0
 			),
 			Particle(6, 11),
 			Particle(1, 1),
@@ -91,13 +91,13 @@ int main(int, char **) {
 		},
 		{
 			Particle(
-				6, 16, 350.0, ROOT::Math::XYZVector(0.0, 0.0, 1.0), 0, 25.0
+				6, 16, 350.0, Eigen::Vector3d(0.0, 0.0, 1.0), 0, 25.0
 			),
 			Particle(
-				4, 10, 0.0, ROOT::Math::XYZVector(0.0, 0.0, 1.0), 0, 2.5
+				4, 10, 0.0, Eigen::Vector3d(0.0, 0.0, 1.0), 0, 2.5
 			),
 			Particle(
-				2, 6, 0.0, ROOT::Math::XYZVector(0.0, 0.0, 1.0), 0, 1.0
+				2, 6, 0.0, Eigen::Vector3d(0.0, 0.0, 1.0), 0, 1.0
 			),
 			data_path / "16C-10Be-6He-cangle-langle.txt",
 			data_path / "16C-10Be-6He-cangle-energy.txt",
@@ -151,7 +151,7 @@ int main(int, char **) {
 			easyparticle::Particle fragment1(info.fragment1);
 			easyparticle::Breakup(
 				info.parent,
-				ROOT::Math::XYZVector(
+				Eigen::Vector3d(
 					sin(cm_angle/180.0*easyparticle::pi),
 					0.0,
 					cos(cm_angle/180.0*easyparticle::pi)

@@ -145,7 +145,7 @@ int main(int, char **) {
 			fragment1.SetExcitationEnergy(info.target_excitation);
 			easyparticle::Scatter(
 				info.beam, info.target,
-				ROOT::Math::XYZVector(
+				Eigen::Vector3d(
 					sin(cm_angle/180.0*easyparticle::pi),
 					0.0,
 					cos(cm_angle/180.0*easyparticle::pi)

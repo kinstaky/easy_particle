@@ -2,13 +2,35 @@
 #include "include/nuclear_data.h"
 #include "include/constants.h"
 
+#include <cmath>
+
 namespace easyparticle {
+namespace {
+
+double PolarAngle(const Eigen::Vector3d &v) {
+	return std::atan2(std::hypot(v.x(), v.y()), v.z());
+}
+
+double AzimuthalAngle(const Eigen::Vector3d &v) {
+	return std::atan2(v.y(), v.x());
+}
+
+} // namespace
+
+double Particle::Polar() const {
+	return PolarAngle(direction_);
+}
+
+double Particle::Azimuthal() const {
+	return AzimuthalAngle(direction_);
+}
+
 
 Particle::Particle(
 	int z,
 	int a,
 	double kinetic,
-	const ROOT::Math::XYZVector &direction,
+	const Eigen::Vector3d &direction,
 	int q,
 	double excitation
 ) :
@@ -17,7 +39,7 @@ Particle::Particle(
 	q_(q),
 	excitation_(excitation),
 	kinetic_(kinetic),
-	direction_(direction.Unit())
+	direction_(direction.normalized())
 {
 	// get mass
 	mass_ = GetMass(z_, a_);
@@ -40,7 +62,7 @@ Particle& Particle::SetMass0(double mass) {
 
 Particle& Particle::LostKineticEnergy(catima::Material material) {
 	// Effective path length is corrected by incidence angle.
-	material.thickness(material.thickness() / cos(direction_.Theta()));
+	material.thickness(material.thickness() / cos(Polar()));
 	double mass_in_u = (mass_ + excitation_) / atomic_mass_unit;
 	catima::Projectile projectile(mass_in_u, z_, 0, kinetic_ / mass_in_u);
 	// calculate kinetic energy lost in the material
@@ -84,15 +106,15 @@ Particle& Particle::SetExcitationEnergy(double excitation) {
 }
 
 
-Particle& Particle::SetDirection(const ROOT::Math::XYZVector &direction) {
-	direction_ = direction.Unit();
+Particle& Particle::SetDirection(const Eigen::Vector3d &direction) {
+	direction_ = direction.normalized();
 	return *this;
 }
 
 
-Particle& Particle::SetMomentum(const ROOT::Math::XYZVector &momentum) {
-	direction_ = momentum.Unit();
-	momentum_ = momentum.R();
+Particle& Particle::SetMomentum(const Eigen::Vector3d &momentum) {
+	direction_ = momentum.normalized();
+	momentum_ = momentum.norm();
 	// update kinetic energy
 	kinetic_ = KineticFromMomentum(mass_ + excitation_, momentum_);
 	// update energy
@@ -116,10 +138,10 @@ Particle Particle::operator+(const Particle &other) const {
 		z_ + other.z_,
 		a_ + other.a_
 	);
-	ROOT::Math::XYZVector momentum_vector =
+	Eigen::Vector3d momentum_vector =
 		MomentumVector() + other.MomentumVector();
-	result.direction_ = momentum_vector.Unit();
-	result.momentum_ = momentum_vector.R();
+	result.direction_ = momentum_vector.normalized();
+	result.momentum_ = momentum_vector.norm();
 	result.energy_ = Energy() + other.Energy();
 	double mass = sqrt(
 		pow(result.energy_, 2.0) - pow(result.momentum_, 2.0)
@@ -135,10 +157,10 @@ Particle Particle::operator-(const Particle &other) const {
 		z_ - other.z_,
 		a_ - other.a_
 	);
-	ROOT::Math::XYZVector momentum_vector =
+	Eigen::Vector3d momentum_vector =
 		MomentumVector() - other.MomentumVector();
-	result.direction_ = momentum_vector.Unit();
-	result.momentum_ = momentum_vector.R();
+	result.direction_ = momentum_vector.normalized();
+	result.momentum_ = momentum_vector.norm();
 	result.energy_ = Energy() - other.Energy();
 	double mass = sqrt(
 		pow(result.energy_, 2.0) - pow(result.momentum_, 2.0)
@@ -195,7 +217,7 @@ catima::Material GasMaterial(
 void Scatter(
 	const Particle &beam,
 	const Particle &target,
-	const ROOT::Math::XYZVector &scatter_direction,
+	const Eigen::Vector3d &scatter_direction,
 	Particle &fragment0,
 	Particle &fragment1
 ) {
@@ -203,8 +225,8 @@ void Scatter(
 	// 1) solve in center-of-mass frame
 	// 2) boost energies/momenta back to lab frame
 	// 3) rotate from beam-axis local frame into world frame
-	double polar = scatter_direction.Theta();
-	double azimuth = scatter_direction.Phi();
+	double polar = PolarAngle(scatter_direction);
+	double azimuth = AzimuthalAngle(scatter_direction);
 	double beta_mass_center = beam.Momentum() / (beam.Energy() + target.Mass());
 	double gamma_mass_center =
 		1.0 / sqrt(1.0 - beta_mass_center * beta_mass_center);
@@ -243,7 +265,7 @@ void Scatter(
 	fragment0.SetKineticEnergy(exit_energy - fragment0.Mass());
 	fragment0.SetDirection(Rotate(
 		beam.Direction(), 
-		ROOT::Math::XYZVector(
+		Eigen::Vector3d(
 			sin(exit_angle) * cos(azimuth),
 			sin(exit_angle) * sin(azimuth),
 			cos(exit_angle)
@@ -277,7 +299,7 @@ void Scatter(
 	fragment1.SetKineticEnergy(recoil_energy - fragment1.Mass());
 	fragment1.SetDirection(Rotate(
 		beam.Direction(),
-		ROOT::Math::XYZVector(
+		Eigen::Vector3d(
 			sin(recoil_angle) * cos(azimuth - pi),
 			sin(recoil_angle) * sin(azimuth - pi),
 			cos(recoil_angle)
@@ -290,14 +312,14 @@ void Scatter(
 
 void Breakup(
 	const Particle &parent,
-	const ROOT::Math::XYZVector &breakup_direction,
+	const Eigen::Vector3d &breakup_direction,
 	Particle &fragment0,
 	Particle &fragment1
 ) {
 	// Parent decays into two fragments. Computation flow is the same as Scatter:
 	// solve in parent c.m. frame, then Lorentz-transform to lab frame.
-	double polar = breakup_direction.Theta();
-	double azimuth = breakup_direction.Phi();
+	double polar = PolarAngle(breakup_direction);
+	double azimuth = AzimuthalAngle(breakup_direction);
 	// beta of center of mass
 	double beta_center = parent.Momentum() / parent.Energy();
 	// gamma of center of mass
@@ -336,12 +358,12 @@ void Breakup(
 	fragment0_angle = fragment0_momentum_parallel > 0 ?
 		fragment0_angle : pi - fragment0_angle;
 	fragment0.SetKineticEnergy(fragment0_energy - fragment0.Mass());
-	fragment0.SetDirection(ROOT::Math::XYZVector(
+	fragment0.SetDirection(Eigen::Vector3d(
 		sin(fragment0_angle), 0.0, cos(fragment0_angle)
 	));
 	fragment0.SetDirection(Rotate(
 		parent.Direction(),
-		ROOT::Math::XYZVector(
+		Eigen::Vector3d(
 			sin(fragment0_angle) * cos(azimuth),
 			sin(fragment0_angle) * sin(azimuth),
 			cos(fragment0_angle)
@@ -373,7 +395,7 @@ void Breakup(
 	fragment1.SetKineticEnergy(fragment1_energy - fragment1.Mass());
 	fragment1.SetDirection(Rotate(
 		parent.Direction(),
-		ROOT::Math::XYZVector(
+		Eigen::Vector3d(
 			sin(fragment1_angle) * cos(azimuth-pi),
 			sin(fragment1_angle) * sin(azimuth-pi),
 			cos(fragment1_angle)
@@ -383,45 +405,22 @@ void Breakup(
 }
 
 
-ROOT::Math::XYZVector Rotate(
-	const ROOT::Math::XYZVector &parent,
-	const ROOT::Math::XYZVector &child
+Eigen::Vector3d Rotate(
+	const Eigen::Vector3d &parent,
+	const Eigen::Vector3d &child
 ) {
-	// Rotate a local direction `child` into world coordinates whose +z axis is
-	// aligned with `parent`. The closed-form matrix below avoids temporary
-	// rotation objects and keeps this function dependency-free.
-	double x =
-		+sin(child.Theta())*cos(child.Phi())*cos(parent.Theta())*cos(parent.Phi())
-		-sin(child.Theta())*sin(child.Phi())*sin(parent.Phi())
-		+cos(child.Theta())*sin(parent.Theta())*cos(parent.Phi());
-	double y =
-		+sin(child.Theta())*cos(child.Phi())*cos(parent.Theta())*sin(parent.Phi())
-		+sin(child.Theta())*sin(child.Phi())*cos(parent.Phi())
-		+cos(child.Theta())*sin(parent.Theta())*sin(parent.Phi());
-	double z =
-		-sin(child.Theta())*cos(child.Phi())*sin(parent.Theta())
-		+cos(child.Theta())*cos(parent.Theta());
-
-	double theta = fabs(atan(sqrt(pow(x, 2.0) + pow(y, 2.0)) / z));
-	theta = z > 0 ? theta : pi - theta;
-	double phi = atan(y / x);
-	if (x < 0) {
-		phi = y > 0 ? phi + pi : phi - pi;
-	}
-	
-	return ROOT::Math::XYZVector(
-		sin(theta)*cos(phi),
-		sin(theta)*sin(phi),
-		cos(theta)
-	);
+	// Apply the local polar tilt before the world azimuthal rotation.
+	const Eigen::AngleAxisd tilt(PolarAngle(parent), Eigen::Vector3d::UnitY());
+	const Eigen::AngleAxisd azimuth(AzimuthalAngle(parent), Eigen::Vector3d::UnitZ());
+	return (azimuth * tilt) * DirectionVector(PolarAngle(child), AzimuthalAngle(child));
 }
 
 
-ROOT::Math::XYZVector DirectionVector(
+Eigen::Vector3d DirectionVector(
 	double theta,
 	double phi
 ) {
-	return ROOT::Math::XYZVector(
+	return Eigen::Vector3d(
 		sin(theta)*cos(phi),
 		sin(theta)*sin(phi),
 		cos(theta)
