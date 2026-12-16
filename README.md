@@ -97,7 +97,7 @@ Then expose include/library paths from `/your/prefix` in your parent project.
 ## Minimal C++ Example
 
 ```cpp
-#include "include/particle.h"
+#include "include/kinematics.h"
 
 int main() {
   easyparticle::Particle beam(6, 16, 200.0);
@@ -108,7 +108,7 @@ int main() {
   easyparticle::Scatter(
     beam,
     target,
-    ROOT::Math::XYZVector(0.2, 0.0, 0.98).Unit(),
+    Eigen::Vector3d(0.2, 0.0, 0.98).normalized(),
     f0,
     f1
   );
@@ -116,6 +116,15 @@ int main() {
   return 0;
 }
 ```
+
+For transport, `Particle::ResidualEnergy(material)` returns the mean kinetic
+energy in total MeV per ion after travelling the material's specified thickness
+along the track. `Particle::Range(material)` returns the mean stopping distance
+in metres. Use `LostKineticEnergy(material)` for the existing slab calculation,
+which corrects thickness for the angle of incidence.
+
+`GasMaterial(compound, pressure, length, temperature)` takes pressure in Torr,
+length in metres, and temperature in kelvin. Temperature defaults to 293.15 K.
 
 ## Notes For Parent Projects
 

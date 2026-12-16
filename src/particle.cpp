@@ -3,6 +3,7 @@
 #include "include/constants.h"
 
 #include <cmath>
+#include <limits>
 
 namespace easyparticle {
 namespace {
@@ -74,7 +75,43 @@ Particle& Particle::LostKineticEnergy(catima::Material material) {
 	return *this;
 }
 
+double Particle::ResidualEnergy(catima::Material material) const {
+	if (material.thickness() == 0.0 || kinetic_ == 0.0) return kinetic_;
 
+	const double mass_in_u = Mass() / atomic_mass_unit;
+	const double entrance = kinetic_ / mass_in_u;
+	if (entrance <= catima::Ezero) return 0.0;
+
+	catima::Projectile projectile(mass_in_u, z_, 0, entrance);
+	const double remaining = catima::range(projectile, material) - material.thickness();
+	if (remaining <= 0.0) return 0.0;
+
+	const double direct = catima::energy_out(projectile, material);
+	if (direct >= catima::Ezero && direct <= entrance) return direct * mass_in_u;
+
+	// CATIMA's solver can step below its energy cutoff before the range
+	// is exhausted. Invert the same range table within its valid interval.
+	double low = catima::Ezero;
+	double high = entrance;
+	for (int i = 0; i < 52; ++i) {
+		const double mid = (low + high) / 2.0;
+		if (catima::range(projectile(mid), material) < remaining) {
+			low = mid;
+		} else {
+			high = mid;
+		}
+	}
+	return (low + high) / 2.0 * mass_in_u;
+}
+
+double Particle::Range(catima::Material material) const {
+	const double mass_in_u = Mass() / atomic_mass_unit;
+	const double entrance = kinetic_ / mass_in_u;
+	if (entrance <= catima::Ezero) return 0.0;
+	if (material.density() == 0.0) return std::numeric_limits<double>::infinity();
+	const catima::Projectile projectile(mass_in_u, z_, 0, entrance);
+	return catima::range(projectile, material) / (100.0 * material.density());
+}
 
 Particle& Particle::AddKineticEnergy(double energy) {
 	kinetic_ += energy;
@@ -192,240 +229,26 @@ catima::Material SolidMaterial(
 catima::Material GasMaterial(
 	std::initializer_list<std::array<double,3>> compound,
 	double pressure,
-	double length
+	double length,
+	double temperature
 ) {
 	catima::Material material;
-	int molar_mass = 0;	// g/mol
+	double molar_mass = 0.0; // g/mol
 	for (auto &element : compound) {
 		material.add_element(
 			GetMassInUnit(element[1], element[0]),
 			element[1],
 			element[2]
 		);
-		molar_mass += element[0] * element[2];
+		molar_mass += GetAtomicMassInUnit(element[1], element[0]) * element[2];
 	}
 	// convert to Pa(kg*m^-1*s^-2), 0.0075006 = 760 / 1.01325e5
 	pressure /= 0.0075006;
 	// rho = g/mol * Pa / (J*K-1*mol-1*K) * (cm^3/m^3)
 	//     = g/mol * kg*m^-1*s^-2 / (kg*m^2*s^-2*mol^-1*K^-1 * K) * (cm^3/m^3)
-	material.density(molar_mass * pressure / (gas_constant * 293.15) * 1e-6);
+	material.density(molar_mass * pressure / (gas_constant * temperature) * 1e-6);
 	material.thickness_cm(length * 100.0);
 	return material;
 }
 
-
-void Scatter(
-	const Particle &beam,
-	const Particle &target,
-	const Eigen::Vector3d &scatter_direction,
-	Particle &fragment0,
-	Particle &fragment1
-) {
-	// Two-body relativistic kinematics:
-	// 1) solve in center-of-mass frame
-	// 2) boost energies/momenta back to lab frame
-	// 3) rotate from beam-axis local frame into world frame
-	double polar = PolarAngle(scatter_direction);
-	double azimuth = AzimuthalAngle(scatter_direction);
-	double beta_mass_center = beam.Momentum() / (beam.Energy() + target.Mass());
-	double gamma_mass_center =
-		1.0 / sqrt(1.0 - beta_mass_center * beta_mass_center);
-	double reaction_energy = sqrt(
-		(beam.Energy() + target.Mass() + beam.Momentum())
-		* (beam.Energy() + target.Mass() - beam.Momentum())
-	);
-	// momentum of exit particle or recoil particle in center of mass frame
-	double exit_momentum_center =
-		sqrt(
-			(reaction_energy - fragment0.Mass() - fragment1.Mass())
-			* (reaction_energy - fragment0.Mass() + fragment1.Mass())
-			* (reaction_energy + fragment0.Mass() - fragment1.Mass())
-			* (reaction_energy + fragment0.Mass() + fragment1.Mass())
-		) / (2.0 * reaction_energy);
-	// exit momentum parallel and vertical part
-	double exit_momentum_center_parallel = exit_momentum_center * cos(polar);
-	double exit_momentum_center_vertical = exit_momentum_center * sin(polar);
-	// exit energy in c.m.
-	double exit_energy_center = sqrt(
-		exit_momentum_center * exit_momentum_center
-		+ fragment0.Mass() * fragment0.Mass()
-	);
-	// exit energy in lab frame
-	double exit_energy = gamma_mass_center * exit_energy_center
-		+ gamma_mass_center * beta_mass_center * exit_momentum_center_parallel;
-	// exit momentum parallel part in lab frame
-	double exit_momentum_parallel = gamma_mass_center * exit_momentum_center_parallel
-		+ gamma_mass_center * beta_mass_center * exit_energy_center;
-	// exit momentum vertical part in lab frame
-	double exit_momentum_vertical = exit_momentum_center_vertical;
-	// calculate exit angle in lab frame
-	double exit_angle = fabs(atan(exit_momentum_vertical / exit_momentum_parallel));
-	exit_angle = exit_momentum_parallel > 0 ?
-		exit_angle : pi - exit_angle;
-	fragment0.SetKineticEnergy(exit_energy - fragment0.Mass());
-	fragment0.SetDirection(Rotate(
-		beam.Direction(), 
-		Eigen::Vector3d(
-			sin(exit_angle) * cos(azimuth),
-			sin(exit_angle) * sin(azimuth),
-			cos(exit_angle)
-		)
-	));
-
-	// p of recoil particle in center of mass frame
-	double recoil_momentum_center = exit_momentum_center;
-	// recoil momentum parallel and vertical part
-	double recoil_momentum_center_parallel = -recoil_momentum_center * cos(polar);
-	double recoil_momentum_center_vertical = -recoil_momentum_center * sin(polar);
-	// recoil energy in c.m.
-	double recoil_energy_center = sqrt(
-		recoil_momentum_center * recoil_momentum_center
-		+ fragment1.Mass() * fragment1.Mass()
-	);
-	// recoil energy in lab frame
-	double recoil_energy = gamma_mass_center * recoil_energy_center
-		+ gamma_mass_center * beta_mass_center * recoil_momentum_center_parallel;
-	// recoil momentum parallel part in lab frame
-	double recoil_momentum_parallel =
-		gamma_mass_center * recoil_momentum_center_parallel
-		+ gamma_mass_center * beta_mass_center * recoil_energy_center;
-	// recoil momentum vertical part in lab frame
-	double recoil_momentum_vertical = recoil_momentum_center_vertical;
-	// recoil angle in lab frame
-	double recoil_angle =
-		fabs(atan(recoil_momentum_vertical / recoil_momentum_parallel));
-	recoil_angle = recoil_momentum_parallel > 0 ?
-		recoil_angle : pi - recoil_angle;
-	fragment1.SetKineticEnergy(recoil_energy - fragment1.Mass());
-	fragment1.SetDirection(Rotate(
-		beam.Direction(),
-		Eigen::Vector3d(
-			sin(recoil_angle) * cos(azimuth - pi),
-			sin(recoil_angle) * sin(azimuth - pi),
-			cos(recoil_angle)
-		)
-	));
-
-	return;
-}
-
-
-void Breakup(
-	const Particle &parent,
-	const Eigen::Vector3d &breakup_direction,
-	Particle &fragment0,
-	Particle &fragment1
-) {
-	// Parent decays into two fragments. Computation flow is the same as Scatter:
-	// solve in parent c.m. frame, then Lorentz-transform to lab frame.
-	double polar = PolarAngle(breakup_direction);
-	double azimuth = AzimuthalAngle(breakup_direction);
-	// beta of center of mass
-	double beta_center = parent.Momentum() / parent.Energy();
-	// gamma of center of mass
-	double gamma_center = 1.0 / sqrt(1.0 - pow(beta_center, 2.0));
-	// total energy in center of mass frame
-	double parent_energy_center = parent.Mass();
-	// momentum of fragments in center of mass frame
-	double fragment_momentum =
-		sqrt(
-			(parent_energy_center - fragment0.Mass() - fragment1.Mass())
-			* (parent_energy_center - fragment0.Mass() + fragment1.Mass())
-			* (parent_energy_center + fragment0.Mass() - fragment1.Mass())
-			* (parent_energy_center + fragment0.Mass() + fragment1.Mass())
-		) / (2.0 * parent.Mass());
-
-	// fragment1 momentum parallel part in c.m. frame
-	double fragment0_momentum_center_parallel = fragment_momentum*cos(polar);
-	// fragment0 momentum vertical part in c.m. frame
-	double fragment0_momentum_center_vertical = fragment_momentum*sin(polar);
-	// fragment0 energy in c.m. frame
-	double fragment0_energy_center = sqrt(
-		pow(fragment_momentum, 2.0) + pow(fragment0.Mass(), 2.0)
-	);
-	// fragment0 energy in lab frame
-	double fragment0_energy = gamma_center * fragment0_energy_center
-		+ gamma_center * beta_center * fragment0_momentum_center_parallel;
-	// fragment0 momentum parallel part in lab frame
-	double fragment0_momentum_parallel =
-		gamma_center * fragment0_momentum_center_parallel
-		+ gamma_center * beta_center * fragment0_energy_center;
-	// fragment0 momentum vertical part in lab frame
-	double fragment0_momentum_vertical = fragment0_momentum_center_vertical;
-	// fragment0 angle in lab frame
-	double fragment0_angle =
-		fabs(atan(fragment0_momentum_vertical / fragment0_momentum_parallel));
-	fragment0_angle = fragment0_momentum_parallel > 0 ?
-		fragment0_angle : pi - fragment0_angle;
-	fragment0.SetKineticEnergy(fragment0_energy - fragment0.Mass());
-	fragment0.SetDirection(Eigen::Vector3d(
-		sin(fragment0_angle), 0.0, cos(fragment0_angle)
-	));
-	fragment0.SetDirection(Rotate(
-		parent.Direction(),
-		Eigen::Vector3d(
-			sin(fragment0_angle) * cos(azimuth),
-			sin(fragment0_angle) * sin(azimuth),
-			cos(fragment0_angle)
-		)
-	));
-
-	// fragment1 momentum parallel part in c.m. frame
-	double fragment1_momentum_center_parallel = -fragment_momentum*cos(polar);
-	// fragment1 momentum vertical part in c.m. frame
-	double fragment1_momentum_center_vertical = -fragment_momentum*sin(polar);
-	// fragment1 energy in c.m. frame
-	double fragment1_energy_center = sqrt(
-		pow(fragment_momentum, 2.0) + pow(fragment1.Mass(), 2.0)
-	);
-	// fragment1 energy in lab frame
-	double fragment1_energy = gamma_center * fragment1_energy_center
-		+ gamma_center * beta_center * fragment1_momentum_center_parallel;
-	// fragment1 momentum parallel part in lab frame
-	double fragment1_momentum_parallel =
-		gamma_center * fragment1_momentum_center_parallel
-		+ gamma_center * beta_center * fragment1_energy_center;
-	// fragment1 momentum vertical part in lab frame
-	double fragment1_momentum_vertical = fragment1_momentum_center_vertical;
-	// fragment1 angle in lab frame
-	double fragment1_angle =
-		fabs(atan(fragment1_momentum_vertical / fragment1_momentum_parallel));
-	fragment1_angle = fragment1_momentum_parallel > 0 ?
-		fragment1_angle : pi - fragment1_angle;
-	fragment1.SetKineticEnergy(fragment1_energy - fragment1.Mass());
-	fragment1.SetDirection(Rotate(
-		parent.Direction(),
-		Eigen::Vector3d(
-			sin(fragment1_angle) * cos(azimuth-pi),
-			sin(fragment1_angle) * sin(azimuth-pi),
-			cos(fragment1_angle)
-		)
-	));
-	return;
-}
-
-
-Eigen::Vector3d Rotate(
-	const Eigen::Vector3d &parent,
-	const Eigen::Vector3d &child
-) {
-	// Apply the local polar tilt before the world azimuthal rotation.
-	const Eigen::AngleAxisd tilt(PolarAngle(parent), Eigen::Vector3d::UnitY());
-	const Eigen::AngleAxisd azimuth(AzimuthalAngle(parent), Eigen::Vector3d::UnitZ());
-	return (azimuth * tilt) * DirectionVector(PolarAngle(child), AzimuthalAngle(child));
-}
-
-
-Eigen::Vector3d DirectionVector(
-	double theta,
-	double phi
-) {
-	return Eigen::Vector3d(
-		sin(theta)*cos(phi),
-		sin(theta)*sin(phi),
-		cos(theta)
-	);
-}
-
-
-};	//	namespace easyparticle
+} // namespace easyparticle

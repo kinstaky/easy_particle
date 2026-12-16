@@ -1,6 +1,7 @@
 add_library(
 	particle
 	particle.cpp
+	kinematics.cpp
 	nuclear_data.cpp
 	# path_manager.cpp
 )

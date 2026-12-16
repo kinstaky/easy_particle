@@ -48,6 +48,11 @@ public:
 	/// @param material material in catima
 	/// @returns reference to self
 	Particle& LostKineticEnergy(catima::Material material);
+	/// Mean residual kinetic energy in total MeV per ion. Material thickness
+	/// represents the true distance travelled, independent of direction.
+	double ResidualEnergy(catima::Material material) const;
+	/// Mean stopping range in metres at the material density, independent of thickness.
+	double Range(catima::Material material) const;
 
 
 	/// @brief add kinetic energy in MeV
@@ -180,7 +185,8 @@ inline double KineticFromMomentum(double mass, double momentum) {
 /// @brief create gas material
 /// @param compound compound in catima format, {a, z, stoichiometric}
 /// @param pressure pressure in Torr
-/// @param length length in meters(m)
+/// @param length length in metres
+/// @param temperature absolute temperature in kelvin (default 293.15)
 /// @returns gas material in catima format
 /// @code{.cpp}
 /// catima::Material h2 = GasMaterial({{1,1,2}}, 200.0, 1.0);
@@ -188,7 +194,8 @@ inline double KineticFromMomentum(double mass, double momentum) {
 catima::Material GasMaterial(
 	std::initializer_list<std::array<double,3>> compound,
 	double pressure,
-	double length
+	double length,
+	double temperature = 293.15
 );
 
 
@@ -208,59 +215,9 @@ catima::Material SolidMaterial(
 
 using ParticleList = std::vector<Particle>;
 
-/// @brief simulate beam scatter on target
-/// @param[in] beam beam particle
-/// @param[in] target target particle
-/// @param[in] scatter_direction direction of scattered particle in center of mass coordinate
-/// @param[inout] fragment0 scattered particle 0: input Ex; output momentum and energy
-/// @param[inout] fragment1 scattered particle 1: input Ex; output momentum and energy
-void Scatter(
-	const Particle &beam,
-	const Particle &target,
-	const Eigen::Vector3d &scatter_direction,
-	Particle &fragment0,
-	Particle &fragment1
-);
-
-
-
-/// @brief simulate 1 particle breakup into two fragments
-/// @param[in] parent parent particle
-/// @param[in] breakup_direction direction of breakup in center of mass coordinate
-/// @param[inout] fragment0 scattered particle 0: input mass, Ex; output momentum, energy
-/// @param[inout] fragment1 scattered particle 1: input mass, Ex; output momentum, energy
-void Breakup(
-	const Particle &parent,
-	const Eigen::Vector3d &breakup_direction,
-	Particle &fragment0,
-	Particle &fragment1
-);
-
-
-
-/// @brief Rotate child vector in local coordinate system to world coordinate system
-///		Parent is local coordinate system's direction in world coordinate system.
-///		Child is rotating vector's direction in local coordinate system.
-///		Output the rotated vector's direction in world coordinate system.
-/// @param[in] parent direction of local coordinate system in world coordinate system
-/// @param[in] child direction of rotating vector in loal coordinate system
-/// @returns direction of rotated vector in world coordinate system
-Eigen::Vector3d Rotate(
-	const Eigen::Vector3d &parent,
-	const Eigen::Vector3d &child
-);
-
-
-/// @brief Generate direction (unit) vector from polar and azimuthal angle
-/// @param[in] theta polar angle in radian
-/// @param[in] phi azimuthal angle in radian
-/// @returns direction vector in world coordinate system
-Eigen::Vector3d DirectionVector(
-	double theta,
-	double phi
-);
-
-
 };	//	namespace easyparticle
+
+// Preserve the kinematics API for legacy callers.
+#include "kinematics.h"
 
 #endif	// __PARTICLE_H__
